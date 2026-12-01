@@ -1,6 +1,6 @@
-// hight-speed dac
-
-module ad9258 (
+module ad9258 #(
+    parameter integer CDC_BUF_DEPTH = 4
+)(
     input           clk,
     input           rstn,
 
@@ -27,10 +27,10 @@ assign m_axis_da_tvalid = rstn;
 assign m_axis_db_tvalid = rstn;
 
 // cdc logic
-reg [1:0] bufa_index;
-reg [1:0] bufb_index;
-reg signed [15:0] dcoa_buf[0:3];
-reg signed [15:0] dcob_buf[0:3];
+reg [$clog2(CDC_BUF_DEPTH)-1:0] bufa_index;
+reg [$clog2(CDC_BUF_DEPTH)-1:0] bufb_index;
+reg signed [15:0] dcoa_buf[0:CDC_BUF_DEPTH-1];
+reg signed [15:0] dcob_buf[0:CDC_BUF_DEPTH-1];
 reg signed [15:0] da_buf;
 reg signed [15:0] db_buf;
 integer i;
@@ -40,9 +40,9 @@ reg [1:0] db_over_reg;
 
 // dco area
 always @(posedge ad9258_dcoa or negedge rstn) begin
-    if(rstn == 1'b1) begin
+    if(rstn == 1'b0) begin
         bufa_index <= 2'b0;
-        for(i = 0; i < 4; i = i + 1) begin
+        for(i = 0; i < CDC_BUF_DEPTH; i = i + 1) begin
             dcoa_buf[i] <= 16'sb0;
         end
     end else begin
@@ -51,9 +51,9 @@ always @(posedge ad9258_dcoa or negedge rstn) begin
     end
 end
 always @(posedge ad9258_dcob or negedge rstn) begin
-    if(rstn == 1'b1) begin
+    if(rstn == 1'b0) begin
         bufb_index <= 2'b0;
-        for(i = 0; i < 4; i = i + 1) begin
+        for(i = 0; i < CDC_BUF_DEPTH; i = i + 1) begin
             dcob_buf[i] <= 16'sb0;
         end
     end else begin
@@ -64,7 +64,7 @@ end
 
 // clk area
 always @(posedge clk or negedge rstn) begin
-    if(rstn == 1'b1) begin
+    if(rstn == 1'b0) begin
         da_buf <= 16'sb0;
         db_buf <= 16'sb0;
     end else begin
@@ -78,7 +78,7 @@ assign m_axis_db_tdata = db_buf;
 
 // overflow logic
 always @(posedge clk or negedge rstn) begin
-    if(rstn == 1'b1) begin
+    if(rstn == 1'b0) begin
         da_over_reg <= 2'b0;
         db_over_reg <= 2'b0;
     end else begin
