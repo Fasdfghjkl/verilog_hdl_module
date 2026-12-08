@@ -1,6 +1,4 @@
-module ad9258 #(
-    parameter integer CDC_BUF_DEPTH = 4
-)(
+module ad9258 (
     input           clk,
     input           rstn,
 
@@ -27,67 +25,128 @@ assign m_axis_da_tvalid = rstn;
 assign m_axis_db_tvalid = rstn;
 
 // cdc logic
-reg [$clog2(CDC_BUF_DEPTH)-1:0] bufa_index;
-reg [$clog2(CDC_BUF_DEPTH)-1:0] bufb_index;
-reg signed [15:0] dcoa_buf[0:CDC_BUF_DEPTH-1];
-reg signed [15:0] dcob_buf[0:CDC_BUF_DEPTH-1];
-reg signed [15:0] da_buf;
-reg signed [15:0] db_buf;
-integer i;
-// overflow logic
-reg [1:0] da_over_reg;
-reg [1:0] db_over_reg;
+reg [1:0] dcoa_buf_index;
+reg [1:0] dcob_buf_index;
+reg [1:0] dcoa_index_valid;
+reg [1:0] dcob_index_valid;
+reg [1:0] indexa_valid;
+reg [1:0] indexb_valid;
+reg [1:0] bufa_index;
+reg [1:0] bufb_index;
+wire [15:0] cdca_buf;
+wire [15:0] cdcb_buf;
 
 // dco area
 always @(posedge ad9258_dcoa or negedge rstn) begin
     if(rstn == 1'b0) begin
-        bufa_index <= 2'b0;
-        for(i = 0; i < CDC_BUF_DEPTH; i = i + 1) begin
-            dcoa_buf[i] <= 16'sb0;
-        end
+        dcoa_buf_index <= 2'h0;
     end else begin
-        dcoa_buf[bufa_index] <= {{3{~ad9258_da[13]}}, ad9258_da[12:0]};
-        bufa_index <= bufa_index + 1'b1;
+        dcoa_buf_index <= dcoa_buf_index + 1'h1;
     end
 end
 always @(posedge ad9258_dcob or negedge rstn) begin
     if(rstn == 1'b0) begin
-        bufb_index <= 2'b0;
-        for(i = 0; i < CDC_BUF_DEPTH; i = i + 1) begin
-            dcob_buf[i] <= 16'sb0;
-        end
+        dcob_buf_index <= 2'h0;
     end else begin
-        dcob_buf[bufb_index] <= {{3{~ad9258_db[13]}}, ad9258_db[12:0]};
-        bufb_index <= bufb_index + 1'b1;
+        dcob_buf_index <= dcob_buf_index + 1'h1;
+    end
+end
+
+always @(posedge ad9258_dcoa or negedge rstn) begin
+    if(rstn == 1'b0) begin
+        dcoa_index_valid <= 2'b0;
+    end else begin
+        case(dcoa_buf_index)
+        2'h0: dcoa_index_valid <= 2'b00;
+        2'h1: dcoa_index_valid <= 2'b01;
+        2'h2: dcoa_index_valid <= 2'b11;
+        2'h3: dcoa_index_valid <= 2'b10;
+        endcase
+    end
+end
+always @(posedge ad9258_dcob or negedge rstn) begin
+    if(rstn == 1'b0) begin
+        dcob_index_valid <= 2'b0;
+    end else begin
+        case(dcob_buf_index)
+        2'h0: dcob_index_valid <= 2'b00;
+        2'h1: dcob_index_valid <= 2'b01;
+        2'h2: dcob_index_valid <= 2'b11;
+        2'h3: dcob_index_valid <= 2'b10;
+        endcase
     end
 end
 
 // clk area
 always @(posedge clk or negedge rstn) begin
     if(rstn == 1'b0) begin
-        da_buf <= 16'sb0;
-        db_buf <= 16'sb0;
+        indexa_valid <= 2'b0;
     end else begin
-        da_buf <= dcoa_buf[bufa_index-1];
-        db_buf <= dcob_buf[bufb_index-1];
+        indexa_valid <= dcoa_index_valid;
     end
 end
-
-assign m_axis_da_tdata = da_buf;
-assign m_axis_db_tdata = db_buf;
-
-// overflow logic
 always @(posedge clk or negedge rstn) begin
     if(rstn == 1'b0) begin
-        da_over_reg <= 2'b0;
-        db_over_reg <= 2'b0;
+        indexb_valid <= 2'b0;
     end else begin
-        da_over_reg <= {da_over_reg, ad9258_ora};
-        db_over_reg <= {db_over_reg, ad9258_orb};
+        indexb_valid <= dcob_index_valid;
     end
 end
 
-assign da_over = da_over_reg[1:1];
-assign db_over = db_over_reg[1:1];
+always @(posedge clk or negedge rstn) begin
+    if(rstn == 1'b0) begin
+        bufa_index <= 2'h0;
+    end else begin
+        case(indexa_valid)
+        2'b00: bufa_index <= 2'h0;
+        2'b01: bufa_index <= 2'h1;
+        2'b11: bufa_index <= 2'h2;
+        2'b10: bufa_index <= 2'h3;
+        default: bufa_index <= 2'h0;
+        endcase
+    end
+end
+always @(posedge clk or negedge rstn) begin
+    if(rstn == 1'b0) begin
+        bufb_index <= 2'h0;
+    end else begin
+        case(indexb_valid)
+        2'b00: bufb_index <= 2'h0;
+        2'b01: bufb_index <= 2'h1;
+        2'b11: bufb_index <= 2'h2;
+        2'b10: bufb_index <= 2'h3;
+        default: bufb_index <= 2'h0;
+        endcase
+    end
+end
+
+assign m_axis_da_tdata = {{3{~cdca_buf[13]}}, cdca_buf[12:0]};
+assign m_axis_db_tdata = {{3{~cdcb_buf[13]}}, cdcb_buf[12:0]};
+
+assign da_over = cdca_buf[14];
+assign db_over = cdcb_buf[14];
+
+// cdc area
+blk_mem_gen_cdc blk_mem_gen_cdc_a (
+  .clka(ad9258_dcoa),    // input wire clka
+  .wea(rstn),      // input wire [0 : 0] wea
+  .addra(dcoa_buf_index),  // input wire [1 : 0] addra
+  .dina({1'b0, ad9258_ora, ad9258_da}),    // input wire [15 : 0] dina
+
+  .clkb(clk),    // input wire clkb
+  .addrb(bufa_index),  // input wire [1 : 0] addrb
+  .doutb(cdca_buf)  // output wire [15 : 0] doutb
+);
+
+blk_mem_gen_cdc blk_mem_gen_cdc_b (
+  .clka(ad9258_dcob),    // input wire clka
+  .wea(rstn),      // input wire [0 : 0] wea
+  .addra(dcob_buf_index),  // input wire [1 : 0] addra
+  .dina({1'b0, ad9258_orb, ad9258_db}),    // input wire [15 : 0] dina
+
+  .clkb(clk),    // input wire clkb
+  .addrb(bufb_index),  // input wire [1 : 0] addrb
+  .doutb(cdcb_buf)  // output wire [15 : 0] doutb
+);
 
 endmodule
